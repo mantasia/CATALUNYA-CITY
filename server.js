@@ -13,7 +13,7 @@ const web = http.createServer((pet, res) => {
   fs.createReadStream(juego).pipe(res);
 });
 
-const wss = new WebSocketServer({ server: web, path: '/juego', maxPayload: 1024 });
+const wss = new WebSocketServer({ server: web, path: '/juego', maxPayload: 32768 });
 let siguiente = 1;
 
 // Solo se reenvían estos datos, con su tipo y tamaño comprobados
@@ -31,8 +31,16 @@ wss.on('connection', (ws) => {
   ws.vivo = true;
   ws.cuenta = 0;
   ws.on('message', (texto) => {
-    if (++ws.cuenta > 30) return; // máximo 30 mensajes por segundo
-    try { ws.estado = limpiar(JSON.parse(texto)); } catch (e) { /* mensaje no válido */ }
+    if (++ws.cuenta > 120) return; // máximo de mensajes por segundo
+    try {
+      const d = JSON.parse(texto);
+      if (d.v) { // voz: se entrega solo al jugador indicado, para que los navegadores conecten entre sí
+        const destino = [...wss.clients].find((c) => c.id === d.v.para);
+        if (destino && destino !== ws && destino.readyState === 1) destino.send(JSON.stringify({ v: { de: ws.id, dato: d.v.dato } }));
+        return;
+      }
+      ws.estado = limpiar(d);
+    } catch (e) { /* mensaje no válido */ }
   });
   ws.on('pong', () => { ws.vivo = true; });
   ws.on('error', () => {});
